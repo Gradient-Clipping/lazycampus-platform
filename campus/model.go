@@ -2,6 +2,7 @@
 package campus
 
 import (
+	_ "embed"
 	"errors"
 	"time"
 
@@ -128,6 +129,9 @@ func OpenDatabase(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
+//go:embed schema-comments.json
+var schemaComments string
+
 func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&User{}, &Token{}, &DailyUsage{}, &Log{}, &Audit{}, &Setting{}, &Announcement{}, &EndpointPolicy{}, &NotificationPreference{}, &Notification{}, &SessionDevice{}); err != nil {
 		return err
@@ -191,7 +195,13 @@ func Migrate(db *gorm.DB) error {
 	}); err != nil {
 		return err
 	}
-	return migrateOperations(db)
+	if err := migrateOperations(db); err != nil {
+		return err
+	}
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS app_schema_comments (id TINYINT UNSIGNED PRIMARY KEY, document JSON NOT NULL) ENGINE=InnoDB COMMENT='English schema annotations published by this application'`).Error; err != nil {
+		return err
+	}
+	return db.Exec(`INSERT INTO app_schema_comments (id, document) VALUES (1, CAST(? AS JSON)) AS incoming ON DUPLICATE KEY UPDATE document = incoming.document`, schemaComments).Error
 }
 func lockForUpdate(tx *gorm.DB) *gorm.DB {
 	return tx.Clauses(clause.Locking{Strength: "UPDATE"})
